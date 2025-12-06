@@ -1,0 +1,99 @@
+# =========================================
+# Makefile.pg — PostgreSQL Commands
+# =========================================
+
+CONTAINER_NAME ?= postgre
+PG_USER        ?= dawamr
+PG_PASSWORD    ?= dawamr
+CONTAINER_CMD  ?= docker
+
+SHELL := /bin/bash
+
+.PHONY: list export import createdb dropdb psql psql-db
+
+# =========================================
+# List Database
+# =========================================
+list:
+	@echo "Daftar database PostgreSQL:"; \
+	$(CONTAINER_CMD) exec -e PGPASSWORD=$(PG_PASSWORD) $(CONTAINER_NAME) \
+	psql -U $(PG_USER) -At -c "SELECT datname FROM pg_database WHERE datistemplate = false ORDER BY datname;" \
+	| sed 's/^/  - /'
+
+# =========================================
+# Export Database
+# =========================================
+export:
+	@echo "=== EXPORT DATABASE (PostgreSQL) ==="; \
+	echo "Daftar database:"; \
+	$(CONTAINER_CMD) exec -e PGPASSWORD=$(PG_PASSWORD) $(CONTAINER_NAME) \
+	psql -U $(PG_USER) -At -c "SELECT datname FROM pg_database WHERE datistemplate = false;" \
+	| sed 's/^/  - /'; \
+	echo; \
+	read -p "Database: " DB; \
+	DATE=$$(date +%Y%m%d_%H%M%S); \
+	DEFAULT="$$DB-$$DATE.sql"; \
+	read -p "Nama file [$$DEFAULT]: " OUT; \
+	OUT=$${OUT:-$$DEFAULT}; \
+	echo "Exporting $$DB → $$OUT ..."; \
+	$(CONTAINER_CMD) exec -e PGPASSWORD=$(PG_PASSWORD) $(CONTAINER_NAME) \
+	pg_dump -U $(PG_USER) "$$DB" > "$$OUT"; \
+	echo "✓ Selesai."
+
+# =========================================
+# Import Database
+# =========================================
+import:
+	@if [ -z "$(FILE)" ]; then echo "Gunakan: make pg-import FILE=./nama.sql"; exit 1; fi; \
+	echo "FILE = $(FILE)"; \
+	read -p "Database tujuan: " DB; \
+	EXISTS=$$($(CONTAINER_CMD) exec -e PGPASSWORD=$(PG_PASSWORD) $(CONTAINER_NAME) \
+	psql -U $(PG_USER) -tAc "SELECT 1 FROM pg_database WHERE datname='$$DB'"); \
+	if [ "$$EXISTS" != "1" ]; then \
+		echo "Membuat database: $$DB"; \
+		$(CONTAINER_CMD) exec -e PGPASSWORD=$(PG_PASSWORD) $(CONTAINER_NAME) \
+		createdb -U $(PG_USER) "$$DB"; \
+	fi; \
+	echo "Importing ..."; \
+	$(CONTAINER_CMD) exec -i -e PGPASSWORD=$(PG_PASSWORD) $(CONTAINER_NAME) \
+	psql -v ON_ERROR_STOP=1 -U $(PG_USER) -d "$$DB" < "$(FILE)"; \
+	echo "✓ Import selesai."
+
+# =========================================
+# Create Database
+# =========================================
+createdb:
+	@read -p "Nama DB: " DB; \
+	$(CONTAINER_CMD) exec -e PGPASSWORD=$(PG_PASSWORD) $(CONTAINER_NAME) \
+	createdb -U $(PG_USER) "$$DB"; \
+	echo "✓ DB dibuat."
+
+# =========================================
+# Drop Database
+# =========================================
+dropdb:
+	@read -p "Nama DB: " DB; \
+	read -p "Ketik DROP untuk konfirmasi: " OK; \
+	if [ "$$OK" != "DROP" ]; then echo "Batal."; exit 1; fi; \
+	$(CONTAINER_CMD) exec -e PGPASSWORD=$(PG_PASSWORD) $(CONTAINER_NAME) \
+	dropdb -U $(PG_USER) "$$DB"; \
+	echo "✓ DB di-drop."
+
+# =========================================
+# psql tanpa DB
+# =========================================
+psql:
+	$(CONTAINER_CMD) exec -it -e PGPASSWORD=$(PG_PASSWORD) $(CONTAINER_NAME) \
+	psql -U $(PG_USER)
+
+# =========================================
+# Pick DB lalu psql
+# =========================================
+psql-db:
+	@echo "Pilih database:"; \
+	$(CONTAINER_CMD) exec -e PGPASSWORD=$(PG_PASSWORD) $(CONTAINER_NAME) \
+	psql -U $(PG_USER) -At -c "SELECT datname FROM pg_database WHERE datistemplate = false;" \
+	| sed 's/^/  - /'; \
+	read -p "DB: " DB; \
+	$(CONTAINER_CMD) exec -it -e PGPASSWORD=$(PG_PASSWORD) $(CONTAINER_NAME) \
+	psql -U $(PG_USER) -d "$$DB"
