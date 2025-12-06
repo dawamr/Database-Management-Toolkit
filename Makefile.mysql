@@ -1,0 +1,98 @@
+# =========================================
+# Makefile.mysql — MySQL/MariaDB Commands
+# =========================================
+
+CONTAINER_NAME ?= mysqldb_1
+MYSQL_USER     ?= root
+MYSQL_PASSWORD ?= root
+CONTAINER_CMD  ?= docker
+
+SHELL := /bin/bash
+
+.PHONY: list export import createdb dropdb mysql mysql-db
+
+# =========================================
+# List Databases
+# =========================================
+list:
+	@echo "Daftar database MySQL/MariaDB:"; \
+	$(CONTAINER_CMD) exec -e MYSQL_PWD=$(MYSQL_PASSWORD) $(CONTAINER_NAME) \
+	mysql -u $(MYSQL_USER) -N -e "SHOW DATABASES;" \
+	| egrep -v "^(information_schema|mysql|performance_schema|sys)$$" \
+	| sed 's/^/  - /'
+
+# =========================================
+# Export DB
+# =========================================
+export:
+	@echo "=== EXPORT DATABASE (MySQL/MariaDB) ==="; \
+	echo "Database tersedia:"; \
+	$(CONTAINER_CMD) exec -e MYSQL_PWD=$(MYSQL_PASSWORD) $(CONTAINER_NAME) \
+	mysql -u $(MYSQL_USER) -N -e "SHOW DATABASES;" \
+	| egrep -v "^(information_schema|mysql|performance_schema|sys)$$" \
+	| sed 's/^/  - /'; \
+	read -p "Database: " DB; \
+	DATE=$$(date +%Y%m%d_%H%M%S); \
+	FILE="$${DB}-$$DATE.sql"; \
+	echo "EXPORT → $$FILE"; \
+	$(CONTAINER_CMD) exec -e MYSQL_PWD=$(MYSQL_PASSWORD) $(CONTAINER_NAME) \
+	mysqldump -u $(MYSQL_USER) "$$DB" > "$$FILE"; \
+	echo "✓ Selesai."
+
+# =========================================
+# Import DB
+# =========================================
+import:
+	@if [ -z "$(FILE)" ]; then echo "Gunakan: make mysql-import FILE=..."; exit 1; fi; \
+	read -p "Database tujuan: " DB; \
+	EXISTS=$$($(CONTAINER_CMD) exec -e MYSQL_PWD=$(MYSQL_PASSWORD) $(CONTAINER_NAME) \
+	mysql -u $(MYSQL_USER) -N -e "SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME='$$DB';"); \
+	if [ -z "$$EXISTS" ]; then \
+		echo "Membuat database $$DB"; \
+		$(CONTAINER_CMD) exec -e MYSQL_PWD=$(MYSQL_PASSWORD) $(CONTAINER_NAME) \
+		mysql -u $(MYSQL_USER) -e "CREATE DATABASE \`$$DB\`;"; \
+	fi; \
+	echo "Importing ..."; \
+	$(CONTAINER_CMD) exec -i -e MYSQL_PWD=$(MYSQL_PASSWORD) $(CONTAINER_NAME) \
+	mysql -u $(MYSQL_USER) "$$DB" < "$(FILE)"; \
+	echo "✓ Selesai."
+
+# =========================================
+# Create DB
+# =========================================
+createdb:
+	@read -p "Nama DB: " DB; \
+	$(CONTAINER_CMD) exec -e MYSQL_PWD=$(MYSQL_PASSWORD) $(CONTAINER_NAME) \
+	mysql -u $(MYSQL_USER) -e "CREATE DATABASE \`$$DB\`;"; \
+	echo "✓ DB dibuat."
+
+# =========================================
+# Drop DB
+# =========================================
+dropdb:
+	@read -p "Nama DB: " DB; \
+	read -p "Ketik DROP untuk konfirmasi: " OK; \
+	if [ "$$OK" != "DROP" ]; then echo "Batal."; exit 1; fi; \
+	$(CONTAINER_CMD) exec -e MYSQL_PWD=$(MYSQL_PASSWORD) $(CONTAINER_NAME) \
+	mysql -u $(MYSQL_USER) -e "DROP DATABASE \`$$DB\`;"; \
+	echo "✓ DB di-drop."
+
+# =========================================
+# Shell tanpa DB
+# =========================================
+mysql:
+	$(CONTAINER_CMD) exec -it -e MYSQL_PWD=$(MYSQL_PASSWORD) $(CONTAINER_NAME) \
+	mysql -u $(MYSQL_USER)
+
+# =========================================
+# Shell pilih DB
+# =========================================
+mysql-db:
+	@echo "Database:"; \
+	$(CONTAINER_CMD) exec -e MYSQL_PWD=$(MYSQL_PASSWORD) $(CONTAINER_NAME) \
+	mysql -u $(MYSQL_USER) -N -e "SHOW DATABASES;" \
+	| egrep -v "^(information_schema|mysql|performance_schema|sys)$$" \
+	| sed 's/^/  - /'; \
+	read -p "DB: " DB; \
+	$(CONTAINER_CMD) exec -it -e MYSQL_PWD=$(MYSQL_PASSWORD) $(CONTAINER_NAME) \
+	mysql -u $(MYSQL_USER) "$$DB"
